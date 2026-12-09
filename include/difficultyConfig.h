@@ -1,0 +1,11 @@
+#pragma once
+
+#include "game.h"
+
+// 各难度下敌人的参数配置
+struct DifficultyConfig {
+    int nemunoPerWave = 6;          // 每波 Nemuno 数量
+    float nemunoFireInterval = 2.0f;  // Nemuno 扇形弹发射间隔（秒）
+};
+
+const DifficultyConfig& GetDifficultyConfig(Difficulty difficulty);
