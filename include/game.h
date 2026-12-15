@@ -13,6 +13,16 @@ enum class Difficulty {
     Lunatic = 3,
 };
 
+// 一局游戏的结算数据，供结算界面显示
+struct GameResult {
+    bool victory = false;
+    Difficulty difficulty = Difficulty::Normal;
+    float elapsedTime = 0.0f;
+    int lives = 0;
+    int power = 0;
+    int defeated = 0;
+};
+
 // 游戏主类：负责窗口、全局资源与场景切换
 class Game {
 public:
@@ -31,7 +41,10 @@ public:
     void BackToMenu();
     void StartPlay();
     void BackToDifficulty();
+    void ShowResult(const GameResult& result);
     void RequestExit() { exitRequested_ = true; }
+
+    const GameResult& LastResult() const { return lastResult_; }
 
     void SetDifficulty(Difficulty difficulty) { difficulty_ = difficulty; }
     Difficulty GetDifficulty() const { return difficulty_; }
@@ -54,6 +67,7 @@ private:
     RenderTexture2D canvas_{};
 
     Difficulty difficulty_ = Difficulty::Normal;
+    GameResult lastResult_{};
 
     bool exitRequested_ = false;
 };

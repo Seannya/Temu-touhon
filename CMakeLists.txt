@@ -23,6 +23,7 @@ add_executable(${PROJECT_NAME}
     src/scene.cpp
     src/sceneMain.cpp
     src/scenePlay.cpp
+    src/sceneResult.cpp
     src/difficultyConfig.cpp
 )
 

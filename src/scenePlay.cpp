@@ -62,6 +62,17 @@ constexpr float kNemunoFrameY = 338.0f;
 constexpr float kNemunoFrameW = 64.0f;
 constexpr float kNemunoFrameH = 96.0f;
 
+constexpr float kBossEnterSpeed = 160.0f;     // BOSS 入场移动速度
+constexpr float kBossMoveAmplitude = 180.0f;  // BOSS 左右摆动幅度
+constexpr float kBossMoveSpeed = 0.9f;        // BOSS 左右摆动速度
+constexpr float kBossBulletSpeed = 165.0f;    // BOSS 弹幕速度
+constexpr int kBossFanBullets = 5;            // 自机狙扇形弹数量
+constexpr float kBossFanSpreadDegrees = 44.0f;
+constexpr int kBossRingBullets = 18;          // 环形弹数量
+constexpr float kBossRingRotateStep = 0.35f;  // 每轮环形弹的旋转偏移
+constexpr float kBossHitRadius = 34.0f;       // BOSS 受击半径
+constexpr float kBossDrawScale = 1.8f;        // BOSS 绘制缩放
+
 constexpr int kEnemyAnimFrames = 6;
 constexpr float kEnemyDrawScale = 0.5f;  // 绘制尺寸为素材的一半
 constexpr float kEnemyFrameX = 10.0f;
@@ -153,19 +164,10 @@ PlayScene::PlayScene(Game& game) : game_(game) {
 
 void PlayScene::Update() {
     const float dt = std::min(GetFrameTime(), 0.05f);
+    elapsedTime_ += dt;
 
     if (invulnerableTimer_ > 0.0f) {
         invulnerableTimer_ = std::max(0.0f, invulnerableTimer_ - dt);
-    }
-
-    // 游戏结束：停止操作，等待重新开始或返回
-    if (gameOver_) {
-        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
-            game_.StartPlay();
-        } else if (IsKeyPressed(KEY_ESCAPE)) {
-            game_.BackToDifficulty();
-        }
-        return;
     }
 
     // 方向键移动
@@ -271,14 +273,34 @@ void PlayScene::Update() {
 
     UpdateEnemies(dt);
     UpdateNemuno(dt);
+    UpdateBoss(dt);
     UpdateEnemyBullets(dt);
     ResolveBulletHits();
+    if (victory_) {
+        FinishGame(true);
+        return;
+    }
     ResolveEnemyBulletHits();
+    if (gameOver_) {
+        FinishGame(false);
+        return;
+    }
     UpdateItems(dt);
 
     if (IsKeyPressed(KEY_ESCAPE)) {
         game_.BackToDifficulty();
     }
+}
+
+void PlayScene::FinishGame(bool victory) {
+    GameResult result;
+    result.victory = victory;
+    result.difficulty = game_.GetDifficulty();
+    result.elapsedTime = elapsedTime_;
+    result.lives = lives_;
+    result.power = power_;
+    result.defeated = defeated_;
+    game_.ShowResult(result);
 }
 
 int PlayScene::PowerMode() const {
@@ -530,6 +552,93 @@ void PlayScene::FireNemunoFan(const Nemuno& nemuno) {
     }
 }
 
+// BOSS：所有 Nemuno 清空后从顶边入场，落位后左右摆动并交替释放两种弹幕
+void PlayScene::UpdateBoss(float dt) {
+    if (!bossSpawned_) {
+        bool allNemunoSpawned = true;
+        for (int wave = 0; wave < kNemunoWaveCount; ++wave) {
+            if (nemunoSpawned_[wave] < config_.nemunoPerWave) {
+                allNemunoSpawned = false;
+                break;
+            }
+        }
+        if (allNemunoSpawned && nemuno_.empty() && enemies_.empty()) {
+            const float centerX = kPlayX + kPlayW * 0.5f;
+            boss_ = Boss{};
+            boss_.position = Vector2{centerX, kPlayY - 70.0f};
+            boss_.target = Vector2{centerX, kPlayY + 130.0f};
+            boss_.hp = config_.bossHP;
+            boss_.maxHp = config_.bossHP;
+            boss_.fireCooldown = 1.2f;
+            bossSpawned_ = true;
+            enemyBullets_.clear();  // 清掉上一阶段残留弹幕，避免入场时被偷袭
+        }
+        return;
+    }
+
+    if (boss_.hp <= 0) return;
+
+    if (!boss_.arrived) {
+        const float dx = boss_.target.x - boss_.position.x;
+        const float dy = boss_.target.y - boss_.position.y;
+        const float distance = std::sqrt(dx * dx + dy * dy);
+        const float step = kBossEnterSpeed * dt;
+
+        if (distance <= step || distance < 0.001f) {
+            boss_.position = boss_.target;
+            boss_.arrived = true;
+        } else {
+            boss_.position.x += dx / distance * step;
+            boss_.position.y += dy / distance * step;
+        }
+        return;  // 入场过程中不开火
+    }
+
+    boss_.moveTime += dt;
+    const float centerX = kPlayX + kPlayW * 0.5f;
+    boss_.position.x = centerX + std::sin(boss_.moveTime * kBossMoveSpeed) * kBossMoveAmplitude;
+    boss_.position.y = boss_.target.y + std::sin(boss_.moveTime * 1.7f) * 10.0f;
+
+    boss_.fireCooldown -= dt;
+    if (boss_.fireCooldown <= 0.0f) {
+        FireBossPattern();
+        boss_.fireCooldown = config_.bossFireInterval;
+    }
+}
+
+void PlayScene::FireBossPattern() {
+    const Vector2 origin{boss_.position.x, boss_.position.y + 16.0f};
+    ++boss_.patternIndex;
+
+    auto spawnBullet = [this, origin](float angleRadians, float speed) {
+        EnemyBullet bullet;
+        bullet.position = origin;
+        bullet.direction = Vector2{std::cos(angleRadians), std::sin(angleRadians)};
+        bullet.speed = speed;
+        bullet.constantSpeed = true;
+        enemyBullets_.push_back(bullet);
+    };
+
+    if (boss_.patternIndex % 2 == 1) {
+        // 弹幕一：朝玩家方向的 5 向扇形自机狙
+        const Vector2 playerCenter{playerPosition_.x + kSpriteW * 0.5f,
+                                   playerPosition_.y + kSpriteH * 0.5f};
+        const float baseAngle = std::atan2(playerCenter.y - origin.y, playerCenter.x - origin.x);
+        for (int i = 0; i < kBossFanBullets; ++i) {
+            const float t = static_cast<float>(i) / (kBossFanBullets - 1);
+            const float offset = (t - 0.5f) * kBossFanSpreadDegrees * DEG2RAD;
+            spawnBullet(baseAngle + offset, kBossBulletSpeed * 1.15f);
+        }
+    } else {
+        // 弹幕二：环形扩散，每轮略微旋转
+        for (int i = 0; i < kBossRingBullets; ++i) {
+            const float angle = boss_.ringOffset + i * 2.0f * PI / kBossRingBullets;
+            spawnBullet(angle, kBossBulletSpeed);
+        }
+        boss_.ringOffset += kBossRingRotateStep;
+    }
+}
+
 void PlayScene::UpdateEnemyBullets(float dt) {
     for (EnemyBullet& bullet : enemyBullets_) {
         bullet.age += dt;
@@ -537,10 +646,13 @@ void PlayScene::UpdateEnemyBullets(float dt) {
             bullet.expireTimer -= dt;
         }
 
-        // 初速度为主角移速，1 秒内线性衰减到主角移速的 10%
-        const float slowProgress =
-            std::min(bullet.age, kNemunoBulletSlowTime) / kNemunoBulletSlowTime;
-        const float speed = Lerp(kPlayerSpeed, kPlayerSpeed * kNemunoBulletSlowFactor, slowProgress);
+        float speed = bullet.speed;
+        if (!bullet.constantSpeed) {
+            // 初速度为主角移速，1 秒内线性衰减到主角移速的 10%
+            const float slowProgress =
+                std::min(bullet.age, kNemunoBulletSlowTime) / kNemunoBulletSlowTime;
+            speed = Lerp(kPlayerSpeed, kPlayerSpeed * kNemunoBulletSlowFactor, slowProgress);
+        }
 
         bullet.position.x += bullet.direction.x * speed * dt;
         bullet.position.y += bullet.direction.y * speed * dt;
@@ -619,8 +731,11 @@ void PlayScene::ResolveBulletHits() {
                 enemy.hp -= kBulletDamage;
                 consumed = true;
 
-                if (enemy.hp <= 0 && GetRandomValue(0, 99) < kDropChancePercent) {
-                    items_.push_back(Item{center});
+                if (enemy.hp <= 0) {
+                    ++defeated_;
+                    if (GetRandomValue(0, 99) < kDropChancePercent) {
+                        items_.push_back(Item{center});
+                    }
                 }
                 break;
             }
@@ -639,6 +754,7 @@ void PlayScene::ResolveBulletHits() {
                     consumed = true;
 
                     if (nemuno.hp <= 0) {
+                        ++defeated_;
                         if (GetRandomValue(0, 99) < kNemunoDropChancePercent) {
                             items_.push_back(Item{nemuno.position});
                         }
@@ -650,6 +766,24 @@ void PlayScene::ResolveBulletHits() {
                         }
                     }
                     break;
+                }
+            }
+        }
+
+        // BOSS 受击判定
+        if (!consumed && bossSpawned_ && boss_.hp > 0 && !victory_) {
+            const float dx = bulletIt->position.x - boss_.position.x;
+            const float dy = bulletIt->position.y - boss_.position.y;
+            const float hitRadius = kBossHitRadius + kBulletHitRadius;
+
+            if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+                boss_.hp -= kBulletDamage;
+                consumed = true;
+
+                if (boss_.hp <= 0) {
+                    boss_.hp = 0;
+                    ++defeated_;
+                    victory_ = true;
                 }
             }
         }
@@ -700,6 +834,20 @@ void PlayScene::DrawNemuno() {
     }
 }
 
+void PlayScene::DrawBoss() {
+    if (!bossSpawned_ || boss_.hp <= 0) return;
+
+    const Texture2D& sheet = game_.EnemySheet();
+    const int frame = static_cast<int>(GetTime() * 7.0) % kNemunoAnimFrames;
+    const Rectangle source{kNemunoFrameX + frame * kNemunoFrameW, kNemunoFrameY,
+                           kNemunoFrameW, kNemunoFrameH};
+    const Rectangle dest{boss_.position.x - 25.5f * kBossDrawScale,
+                        boss_.position.y - 38.0f * kBossDrawScale,
+                        kNemunoFrameW * kBossDrawScale,
+                        kNemunoFrameH * kBossDrawScale};
+    DrawTexturePro(sheet, source, dest, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+}
+
 void PlayScene::DrawEnemyBullets() {
     for (const EnemyBullet& bullet : enemyBullets_) {
         DrawCircleGradient(static_cast<int>(bullet.position.x), static_cast<int>(bullet.position.y),
@@ -738,6 +886,7 @@ void PlayScene::Draw() {
     DrawItems();
     DrawEnemies();
     DrawNemuno();
+    DrawBoss();
     DrawEnemyBullets();
 
     // 玩家子弹
@@ -764,31 +913,24 @@ void PlayScene::Draw() {
     DrawRectangleLinesEx(Rectangle{kPlayX - 2.0f, kPlayY - 2.0f, kPlayW + 4.0f, kPlayH + 4.0f}, 2.0f,
                          Color{190, 190, 205, 70});
 
-    // 游戏结束覆盖层
-    if (gameOver_) {
-        DrawRectangle(static_cast<int>(kPlayX), static_cast<int>(kPlayY), static_cast<int>(kPlayW),
-                      static_cast<int>(kPlayH), Color{0, 0, 0, 165});
-
-        const char* title = "GAME OVER";
-        const float titleSize = 54.0f;
-        const float titleWidth = MeasureTextEx(font, title, titleSize, 1.0f).x;
-        const Vector2 titlePosition{kPlayX + (kPlayW - titleWidth) * 0.5f, kPlayY + kPlayH * 0.34f};
-        DrawTextEx(font, title, Vector2{titlePosition.x + 3.0f, titlePosition.y + 3.0f}, titleSize,
-                   1.0f, Color{0, 0, 0, 200});
-        DrawTextEx(font, title, titlePosition, titleSize, 1.0f, Color{225, 60, 50, 255});
-
-        const char* retry = "ENTER : RETRY";
-        const float hintSize = 18.0f;
-        const float retryWidth = MeasureTextEx(font, retry, hintSize, 1.0f).x;
-        DrawTextEx(font, retry,
-                   Vector2{kPlayX + (kPlayW - retryWidth) * 0.5f, kPlayY + kPlayH * 0.56f}, hintSize,
-                   1.0f, Color{235, 230, 225, 255});
-
-        const char* back = "ESC : BACK TO DIFFICULTY";
-        const float backWidth = MeasureTextEx(font, back, hintSize, 1.0f).x;
-        DrawTextEx(font, back,
-                   Vector2{kPlayX + (kPlayW - backWidth) * 0.5f, kPlayY + kPlayH * 0.62f}, hintSize,
-                   1.0f, Color{200, 195, 190, 235});
+    // BOSS 血条
+    if (bossSpawned_ && boss_.hp > 0) {
+        const float barWidth = kPlayW - 120.0f;
+        const float barX = kPlayX + 60.0f;
+        const float barY = kPlayY + 12.0f;
+        const float barHeight = 9.0f;
+        DrawRectangle(static_cast<int>(barX), static_cast<int>(barY), static_cast<int>(barWidth),
+                      static_cast<int>(barHeight), Color{20, 16, 18, 210});
+        const float hpFraction =
+            static_cast<float>(boss_.hp) / static_cast<float>(std::max(1, boss_.maxHp));
+        DrawRectangle(static_cast<int>(barX), static_cast<int>(barY),
+                      static_cast<int>(barWidth * hpFraction), static_cast<int>(barHeight),
+                      Color{230, 70, 60, 255});
+        DrawRectangleLinesEx(
+            Rectangle{barX - 1.0f, barY - 1.0f, barWidth + 2.0f, barHeight + 2.0f}, 1.0f,
+            Color{255, 255, 255, 70});
+        DrawTextEx(font, "BOSS", Vector2{barX, barY + 12.0f}, 14.0f, 0.5f,
+                   Color{235, 210, 200, 230});
     }
 
     // 右侧状态栏

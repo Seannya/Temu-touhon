@@ -4,6 +4,7 @@
 
 #include "sceneMain.h"
 #include "scenePlay.h"
+#include "sceneResult.h"
 
 Game::Game() {
     InitWindow(kScreenWidth, kScreenHeight, "Touhou - The Embodiment of Scarlet Devil");
@@ -110,4 +111,9 @@ void Game::StartPlay() {
 
 void Game::BackToDifficulty() {
     nextScene_ = std::make_unique<DifficultyScene>(*this);
+}
+
+void Game::ShowResult(const GameResult& result) {
+    lastResult_ = result;
+    nextScene_ = std::make_unique<ResultScene>(*this);
 }

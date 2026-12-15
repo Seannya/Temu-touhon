@@ -51,6 +51,20 @@ private:
         float age = 0.0f;    // 用于速度衰减
         int ownerId = -1;    // 所属 Nemuno
         float expireTimer = -1.0f;  // 主人死亡后开始倒计时，<=0 时消失
+        float speed = 0.0f;         // 恒定速度弹幕的速度（constantSpeed 为 true 时使用）
+        bool constantSpeed = false; // true：不随 age 衰减
+    };
+
+    struct Boss {
+        Vector2 position{};
+        Vector2 target{};
+        bool arrived = false;
+        int hp = 0;
+        int maxHp = 0;
+        float fireCooldown = 0.0f;
+        float moveTime = 0.0f;
+        int patternIndex = 0;
+        float ringOffset = 0.0f;
     };
 
     struct PathLane {
@@ -77,12 +91,16 @@ private:
     void UpdateEnemies(float dt);
     void UpdateNemuno(float dt);
     void FireNemunoFan(const Nemuno& nemuno);
+    void UpdateBoss(float dt);
+    void FireBossPattern();
     void UpdateEnemyBullets(float dt);
     void ResolveEnemyBulletHits();
     void UpdateItems(float dt);
     void ResolveBulletHits();
+    void FinishGame(bool victory);
     void DrawEnemies();
     void DrawNemuno();
+    void DrawBoss();
     void DrawEnemyBullets();
     void DrawItems();
 
@@ -110,4 +128,10 @@ private:
     int lives_ = kMaxLives;
     float invulnerableTimer_ = 0.0f;
     bool gameOver_ = false;
+    bool victory_ = false;
+    float elapsedTime_ = 0.0f;
+    int defeated_ = 0;
+
+    Boss boss_{};
+    bool bossSpawned_ = false;
 };
