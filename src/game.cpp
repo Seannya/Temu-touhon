@@ -3,8 +3,8 @@
 #include <algorithm>
 
 #include "sceneMain.h"
-#include "scenePlay.h"
 #include "sceneResult.h"
+#include "play_scene.h"
 
 Game::Game() {
     InitWindow(kScreenWidth, kScreenHeight, "Touhou - The Embodiment of Scarlet Devil");

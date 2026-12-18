@@ -49,6 +49,11 @@ public:
     void SetDifficulty(Difficulty difficulty) { difficulty_ = difficulty; }
     Difficulty GetDifficulty() const { return difficulty_; }
 
+    int HiScore() const { return hiScore_; }
+    void UpdateHiScore(int score) {
+        if (score > hiScore_) hiScore_ = score;
+    }
+
     const Texture2D& TitleBackground() const { return titleBackground_; }
     const Texture2D& LevelBackground() const { return levelBackground_; }
     const Texture2D& PlayerSheet() const { return playerSheet_; }
@@ -68,6 +73,7 @@ private:
 
     Difficulty difficulty_ = Difficulty::Normal;
     GameResult lastResult_{};
+    int hiScore_ = 0;  // 本次运行内的最高分
 
     bool exitRequested_ = false;
 };

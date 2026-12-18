@@ -36,12 +36,6 @@ const DifficultyOption kDifficultyOptions[] = {
 };
 constexpr int kDifficultyCount = static_cast<int>(sizeof(kDifficultyOptions) / sizeof(kDifficultyOptions[0]));
 
-// 目前只有 Easy 和 Lunatic 可选，Normal / Hard 锁定
-bool IsSelectableDifficulty(int index) {
-    return index == static_cast<int>(Difficulty::Easy) ||
-           index == static_cast<int>(Difficulty::Lunatic);
-}
-
 // 背景图等比铺满窗口（多出的部分裁掉，不拉伸变形）
 void DrawBackgroundCover(const Texture2D& texture) {
     const float screenWidth = static_cast<float>(Game::kScreenWidth);
@@ -183,24 +177,15 @@ void MenuScene::Draw() {
 }
 
 DifficultyScene::DifficultyScene(Game& game) : game_(game) {
-    const int saved = static_cast<int>(game.GetDifficulty());
-    selected_ = IsSelectableDifficulty(saved) ? saved : static_cast<int>(Difficulty::Easy);
+    selected_ = static_cast<int>(game.GetDifficulty());
 }
 
 void DifficultyScene::Update() {
-    auto moveSelection = [this](int direction) {
-        int next = selected_;
-        do {
-            next = (next + direction + kDifficultyCount) % kDifficultyCount;
-        } while (!IsSelectableDifficulty(next));
-        selected_ = next;
-    };
-
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
-        moveSelection(1);
+        selected_ = (selected_ + 1) % kDifficultyCount;
     }
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
-        moveSelection(-1);
+        selected_ = (selected_ - 1 + kDifficultyCount) % kDifficultyCount;
     }
 
     if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_X)) {
@@ -210,10 +195,8 @@ void DifficultyScene::Update() {
 
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE) ||
         IsKeyPressed(KEY_Z)) {
-        if (IsSelectableDifficulty(selected_)) {
-            game_.SetDifficulty(kDifficultyOptions[selected_].difficulty);
-            game_.StartPlay();
-        }
+        game_.SetDifficulty(kDifficultyOptions[selected_].difficulty);
+        game_.StartPlay();
     }
 }
 
@@ -239,35 +222,7 @@ void DifficultyScene::Draw() {
     for (int i = 0; i < kDifficultyCount; ++i) {
         const DifficultyOption& option = kDifficultyOptions[i];
         const Rectangle card{cardX, firstY + i * (cardHeight + cardGap), cardWidth, cardHeight};
-        const bool selectable = IsSelectableDifficulty(i);
         const bool selected = (i == selected_);
-
-        if (!selectable) {
-            // 锁定难度：变暗且不可选择
-            DrawRectangleRounded(card, 0.12f, 12, Color{46, 42, 41, 155});
-            DrawRectangleRoundedLines(card, 0.12f, 12, 1.0f, Color{110, 100, 96, 80});
-
-            DrawOutlinedText(font, option.name, Vector2{card.x + 26.0f, card.y + 12.0f},
-                             40.0f, 1.0f, Fade(option.color, 0.30f), Color{15, 4, 3, 200}, 2.2f,
-                             1.0f);
-            DrawTextEx(font, option.description, Vector2{card.x + 27.0f, card.y + 62.0f},
-                       17.0f, 0.5f, Color{140, 135, 130, 170});
-
-            const float stageSize = 16.0f;
-            const float stageWidth = MeasureTextEx(font, option.stages, stageSize, 0.5f).x;
-            DrawTextEx(font, option.stages,
-                       Vector2{card.x + cardWidth - stageWidth - 22.0f,
-                               card.y + cardHeight - 30.0f},
-                       stageSize, 0.5f, Color{120, 115, 110, 160});
-
-            const char* locked = "LOCKED";
-            const float lockedSize = 14.0f;
-            const float lockedWidth = MeasureTextEx(font, locked, lockedSize, 0.5f).x;
-            DrawTextEx(font, locked,
-                       Vector2{card.x + cardWidth - lockedWidth - 22.0f, card.y + 16.0f},
-                       lockedSize, 0.5f, Color{175, 82, 78, 220});
-            continue;
-        }
 
         if (selected) {
             DrawRectangleRounded(card, 0.12f, 12, Color{246, 244, 240, 242});
